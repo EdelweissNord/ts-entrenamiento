@@ -1,0 +1,119 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TS · Academia TV</title><style>
+body{color:#edf2fc;background:#0b1421;max-width:920px;margin:auto;padding:3vw;font:17px/1.5 system-ui}small,a,summary{color:#68e4c1}section,details{background:#162435;border-radius:18px;padding:18px;margin:15px 0}input,select,button{font:inherit;accent-color:#41ddba;max-width:100%}input:not([type=checkbox]),select,button{padding:10px;border-radius:9px;border:0;margin:5px 2px;box-sizing:border-box}button{cursor:pointer;font-weight:650;background:#63ebbd;color:#082425;touch-action:manipulation}button:disabled{opacity:.5}video{display:block;width:100%;max-height:56vh;background:black}pre{font:inherit;white-space:pre-wrap}label{display:block;padding:5px}summary{cursor:pointer}#groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr))}b{color:#6fe0c2}h1{line-height:1.1}</style><body><small>ACADEMIA &nbsp; / &nbsp; TV PROFESIONAL &nbsp; / &nbsp; TS</small>
+<h1>Entrena tu reacción</h1>
+<p>Elige las familias y pulsa Entrenar ahora. Para enviar una tanda a tus agentes, crea un enlace.</p><form>
+<section><button type=button id=allBtn>Todas</button> <button type=button id=clearBtn>Limpiar</button>
+<div id=groups></div>
+<hr><label><input type=checkbox name=strict id=strict> Excluir acciones con referencia dudosa</label>
+<small>La biblioteca completa tiene 10 acciones y 10 controles por familia. Al excluir cortes se prioriza el equilibrio hasta agotar las acciones disponibles.</small></section>
+<label>Identificador <input name=tag maxlength=32 pattern="[A-Za-z0-9_-]+" placeholder="TS-01"></label>
+<label>Drills en total <input type=number name=n id=qty required min=1 value=20></label>
+<label>Orden <select name=order><option value=mix>Aleatorio entre familias</option><option value=blocks>Bloques por familia</option></select></label>
+<p id=count></p>
+<button disabled>Entrenar ahora</button> <button disabled name=share>Crear enlace</button>
+</form>
+<section hidden id=links><b>Tanda lista</b><p>Todos los que abran este enlace verán la misma secuencia. Evita incluir datos personales en el identificador.</p><input readonly id=link style="width:100%"><button id=copy>Copiar enlace</button> <button id=send>Compartir</button> <a id=openPlan>Abrir tanda</a></section>
+<section><b>Resultados de agentes</b><p><input type=file multiple accept=".json" id=files></p><pre id=report></pre></section>
+<details><summary>Revisar los 200 cortes y sus referencias</summary>
+<select id=clip></select><video controls muted playsinline id=preview></video>
+<button id=prev>−1 cuadro</button><button id=mark>Referencia</button><button id=step>+1 cuadro</button>
+<p id=info></p><a id=source target=_blank rel=noopener>Fuente</a></details>
+
+<script>
+const $=id=>document.getElementById(id)
+async function init(){
+ const {catalog,frames}=await (await fetch('catalog.json')).json()
+ function shuffle(a){
+ for(let i=a.length-1;i>0;i--){
+  const j=Math.floor(Math.random()*(i+1))
+  ;[a[i],a[j]]=[a[j],a[i]]
+ }
+ return a
+}
+function plan(ids,n,mix,pool=catalog){
+ const groups=shuffle([...new Set(ids)])
+ if(!Number.isInteger(n)||n<1||!groups.length||groups.some(i=>!Number.isInteger(i)||i<1||i>10))throw Error()
+ let counts=groups.map(()=>0)
+ const capacity=groups.map(i=>pool.filter(e=>e.family===i).length)
+ if(n>capacity.reduce((a,b)=>a+b,0))throw Error()
+ for(let k=0;n;k=(k+1)%groups.length)if(counts[k]<capacity[k]){counts[k]++;n--}
+ let odd=Math.random()<.5
+ const batch=groups.flatMap((id,i)=>{
+  const pick=b=>shuffle(pool.filter(e=>e.family===id&&(e.answer==='N')===b))
+  const yes=pick(false),no=pick(true),size=counts[i]
+  const a=Math.max(size-no.length,Math.min(yes.length,Math.floor(size/2)+(odd?size%2:0)))
+  if(size%2)odd=!odd
+  return shuffle([...yes.slice(0,a),...no.slice(0,size-a)])
+ })
+ return mix?shuffle(batch):batch.sort((a,b)=>a.family-b.family)
+}
+
+ document.forms[0].onsubmit=ev=>{
+  ev.preventDefault()
+  const q=new FormData(ev.target)
+  const batch=plan(q.getAll('f').map(Number),Number(q.get('n')),q.get('order')==='mix',catalog.filter(e=>!q.has('strict')||!e.uncertain))
+  const url=new URL('jugar.html',location.href)
+  url.hash=(q.get('tag')||'TS')+'.'+batch.map(e=>catalog.indexOf(e).toString(36).padStart(2,'0')).join('')
+  if(ev.submitter?.name!=='share'){location.assign(url);return}
+  $('links').hidden=false
+  $('link').value=$('openPlan').href=url.href
+  $('copy').textContent='Copiar enlace'
+  $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(url.href);$('copy').textContent='Copiado'}catch{$('link').select()}}
+  $('send').hidden=!navigator.share
+  $('send').onclick=()=>navigator.share({title:'Entrenamiento TS',url:url.href}).catch(()=>{})
+  $('links').scrollIntoView({block:'center'})
+ }
+ document.forms[0].oninput=()=>$('links').hidden=true
+ const names=[...new Set(catalog.map(e=>e.label))]
+ $('groups').innerHTML=names.map((s,i)=>'<label><input checked type=checkbox name=f value="'+(i+1)+'"> '+s+'</label>').join('')
+ const boxes=[...document.querySelectorAll('[name=f]')]
+ function update(){
+  const pool=catalog.filter(e=>boxes[e.family-1].checked&&(!$('strict').checked||!e.uncertain))
+  $('qty').max=pool.length
+  if(+$('qty').value>pool.length&&pool.length)$('qty').value=pool.length
+  $('count').textContent=pool.length+' disponibles · Sin repeticiones en la tanda'
+  document.querySelectorAll('form button:not([type])').forEach(b=>b.disabled=!pool.length)
+ }
+ $('allBtn').onclick=$('clearBtn').onclick=e=>{boxes.forEach(b=>b.checked=e.target.id==='allBtn');update()}
+ document.forms[0].onchange=update
+ update()
+ const v=$('preview'),sel=$('clip')
+ catalog.forEach((e,i)=>sel.add(new Option((i+1)+' · '+e.label+' · '+e.answer+(e.uncertain?' ≈':''),i)))
+ let pts,k
+ function go(j){v.pause();k=Math.max(0,Math.min(pts.length-1,j));v.currentTime=pts[k]+.001}
+ sel.onchange=()=>{
+  const e=catalog[+sel.value]
+  pts=frames[e.id]
+  v.src='media/'+e.id+'.mp4'
+  $('mark').onclick=()=>go(e.frame??pts.length-1)
+  v.onloadedmetadata=$('mark').onclick
+  $('source').href=e.url
+  $('source').textContent=e.author+' · '+e.start+'–'+e.end+' s'
+  v.ontimeupdate=()=>{
+   k=pts.findLastIndex(t=>t<=v.currentTime+.0001)
+   $('info').textContent=e.id+' · Cuadro '+k+' · '+v.currentTime.toLocaleString('es')+' s · '+(e.ref==null?'Sin señal':(e.uncertain?'Aproximación':'Referencia')+' #'+e.frame+' a '+e.ref.toLocaleString('es')+' s')
+  }
+ }
+ $('prev').onclick=()=>go(k-1)
+ $('step').onclick=()=>go(k+1)
+ $('clip').closest('details').ontoggle=()=>{if(!v.src)sel.onchange()}
+ $('files').onchange=async()=>{
+  $('report').textContent=''
+  for(const file of $('files').files)try{
+   const {tag,rows}=JSON.parse(await file.text())
+   if(!rows.length||rows.length>200||new Set(rows.map(r=>r.id)).size!==rows.length||rows.some(r=>!catalog.some(e=>e.id===r.id&&e.answer===r.answer&&r.ok===(r.pick===e.answer))))throw Error()
+   $('report').textContent+=tag+' · '+file.name+'\n'+summary(rows)+'\n\n'
+  }catch{$('report').textContent+='Archivo incompatible · '+file.name+'\n'}
+ }
+}
+init().catch(()=>{$('count').textContent='No se pudo cargar la biblioteca.'})
+function summary(rows){
+ return ['Total',...new Set(rows.map(e=>e.label))].map(label=>{
+  const a=rows.filter(r=>label==='Total'||r.label===label)
+  const times=a.filter(r=>r.ok&&!r.uncertain&&r.answer!=='N'&&Number.isFinite(r.ms)&&r.ms>=0).map(r=>r.ms).sort((a,b)=>a-b)
+  const m=times.length,median=m?Math.round((times[Math.floor(m/2)]+times[Math.floor((m-1)/2)])/2)+' ms':'—'
+  return label+' · '+a.filter(r=>r.ok).length+'/'+a.length+' decisiones correctas · '+a.filter(r=>r.answer==='N'&&!r.ok).length+' falsas alarmas · '+a.filter(r=>r.answer!=='N'&&r.pick==='N').length+' omisiones · '+a.filter(r=>r.ms<0).length+' anticipaciones · Mediana '+median+' ('+m+')'
+ }).join('\n')
+}
+
+</script>
